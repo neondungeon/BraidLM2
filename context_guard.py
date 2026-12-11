@@ -114,8 +114,8 @@ def trim_middle(text: str, max_tokens: int, est: TokenEstimator) -> tuple[str, b
     return text[:head] + marker + text[len(text) - tail:], True
 
 
-def split_for_compaction(msgs: list[dict], est: TokenEstimator, keep_tokens: int
-                         ) -> tuple[list[dict], list[dict]]:
+def split_for_compaction(msgs: list[dict], est: TokenEstimator, keep_tokens: int,
+                         min_keep: int = 1) -> tuple[list[dict], list[dict]]:
     """Split ``msgs`` into (old, keep).  ``keep`` is the newest tail that fits in
     ``keep_tokens`` and always starts on a user turn; the last message is always kept."""
     if not msgs:
@@ -123,11 +123,11 @@ def split_for_compaction(msgs: list[dict], est: TokenEstimator, keep_tokens: int
     total, i = 0, len(msgs)
     while i > 0:
         t = est.message(msgs[i - 1])
-        if total + t > keep_tokens and i < len(msgs):
+        if total + t > keep_tokens and len(msgs) - i >= max(1, min_keep):
             break
         total += t
         i -= 1
-    while i < len(msgs) - 1 and msgs[i].get("role") != "user":
+    while i < len(msgs) - max(1, min_keep) and msgs[i].get("role") != "user":
         i += 1
     return msgs[:i], msgs[i:]
 
@@ -204,12 +204,16 @@ def _system_with_summary(system: str, summary: str) -> str:
 
 def prepare(system: str, summary: str, msgs: list[dict], ctx: int, ctx_ceiling: int,
             est: TokenEstimator, summarize: Summarizer | None,
-            force_compact: bool = False) -> Prepared:
+            force_compact: bool = False, reserve: int | None = None,
+            min_keep: int = 1) -> Prepared:
     """Return a request guaranteed (by estimate) to fit the context window.
 
     ``msgs``     the not-yet-summarised conversation (API form: role/content[/images])
     ``summary``  running summary of messages already compacted away ('' if none)
     """
+    def budget(c: int) -> int:
+        return max(256, c - (reserve if reserve is not None else reply_reserve(c)))
+
     notices: list[str] = []
     msgs = [dict(m) for m in msgs]
     consumed = 0
@@ -221,7 +225,7 @@ def prepare(system: str, summary: str, msgs: list[dict], ctx: int, ctx_ceiling: 
     # 1. raise the context window if the hardware allows it
     need = est.total(build())
     start_ctx = ctx
-    while need > prompt_budget(ctx) and ctx < ctx_ceiling:
+    while need > budget(ctx) and ctx < ctx_ceiling:
         nxt = next((c for c in CTX_LADDER if c > ctx), ctx)
         nxt = min(nxt, ctx_ceiling)
         if nxt <= ctx:
@@ -231,9 +235,9 @@ def prepare(system: str, summary: str, msgs: list[dict], ctx: int, ctx_ceiling: 
         notices.append(f"Context window raised {start_ctx:,} → {ctx:,} tokens to fit this request.")
 
     # 2. compact old turns
-    if (need > prompt_budget(ctx) or force_compact) and len(msgs) > 1:
-        keep_tokens = int(prompt_budget(ctx) * 0.45)
-        old, keep = split_for_compaction(msgs, est, keep_tokens)
+    if (need > budget(ctx) or force_compact) and len(msgs) > 1:
+        keep_tokens = int(budget(ctx) * 0.45)
+        old, keep = split_for_compaction(msgs, est, keep_tokens, min_keep)
         if old and summarize is not None:
             summary = compact(summary, old, est, ctx, summarize)
             msgs = keep
@@ -249,9 +253,9 @@ def prepare(system: str, summary: str, msgs: list[dict], ctx: int, ctx_ceiling: 
 
     # 3. a single message (usually an attachment) is still too big: trim its middle
     need = est.total(build())
-    if need > prompt_budget(ctx) and msgs:
+    if need > budget(ctx) and msgs:
         others = need - est.message(msgs[-1])
-        room = max(256, prompt_budget(ctx) - others - MSG_OVERHEAD)
+        room = max(256, budget(ctx) - others - MSG_OVERHEAD)
         last = msgs[-1]
         new_text, trimmed = trim_middle(last.get("content") or "", room, est)
         if trimmed:
@@ -262,3 +266,45 @@ def prepare(system: str, summary: str, msgs: list[dict], ctx: int, ctx_ceiling: 
 
     full = build()
     return Prepared(full, ctx, est.total(full), summary, consumed, notices, compacted)
+
+
+# ── continuing a reply that filled the context window ───────────────────────
+
+CONTINUE_PROMPT = (
+    "Your previous reply was cut off because the context window filled up. Continue exactly from "
+    "where it stopped. Do not repeat anything you already wrote, and do not add an introduction, "
+    "an apology or a summary."
+)
+MAX_CONTINUES = 6
+
+
+def prepare_continuation(system: str, summary: str, msgs: list[dict], partial: str, ctx: int,
+                         ctx_ceiling: int, est: TokenEstimator, summarize: Summarizer | None
+                         ) -> tuple[Prepared, bool]:
+    """Build the follow-up request that lets a cut-off reply carry on.
+
+    ``msgs`` is the conversation the cut-off reply answered.  The partial reply
+    and a "continue" instruction are appended; the guard then raises the window
+    or compacts older turns as usual, but always keeps those last messages and
+    asks for generous room (the rest of the reply is probably as long as what
+    was written so far).  If the partial text alone is huge, only its head and
+    tail are shown to the model.  Returns ``(prepared, fits)``; ``fits`` is
+    False when even the largest allowed window cannot hold the request."""
+    reserve = min(max(1536, est.text(partial)), max(512, ctx_ceiling // 2))
+    cap = max(256, int((ctx_ceiling - reserve) * 0.5))
+    shown, _ = trim_middle(partial, cap, est)
+    msgs2 = [dict(m) for m in msgs] + [{"role": "assistant", "content": shown},
+                                       {"role": "user", "content": CONTINUE_PROMPT}]
+    prep = prepare(system, summary, msgs2, ctx, ctx_ceiling, est, summarize,
+                   reserve=reserve, min_keep=3)
+    fits = prep.est_tokens <= max(256, prep.ctx - reserve)
+    return prep, fits
+
+
+def classify_notice(text: str) -> str:
+    """Which guard action a notice produced by prepare() describes."""
+    if text.startswith("Context window raised"):
+        return "raise"
+    if text.startswith(("Compacted", "Dropped")):
+        return "compact"
+    return "trim"

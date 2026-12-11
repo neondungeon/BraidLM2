@@ -207,6 +207,12 @@ class MainWindow(QMainWindow):
         self._stream_buf = ""
         self._stream_think = ""
         self._last_user: tuple[str, list] = ("", [])
+        self._guard_log: list[tuple[str, str]] = []      # (time, description) for this conversation
+        self._guard_count = 0
+        self._turn_guard: list[str] = []                 # guard actions during the current reply
+        self._guard_timer = QTimer(self)
+        self._guard_timer.setSingleShot(True)
+        self._guard_timer.timeout.connect(self._guard_idle)
 
         self._build_ui()
         self.refresh_models()
@@ -323,9 +329,60 @@ class MainWindow(QMainWindow):
         self._ctx_bar = QProgressBar()
         self._ctx_bar.setRange(0, 1000)
         self._ctx_bar.setToolTip("How full the model's context window is")
+        self._guard_btn = QToolButton()
+        self._guard_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        gmenu = QMenu(self._guard_btn)
+        gmenu.aboutToShow.connect(lambda m=gmenu: self._fill_guard_menu(m))
+        self._guard_btn.setMenu(gmenu)
+        sb.addPermanentWidget(self._guard_btn)
         sb.addPermanentWidget(self._ctx_bar)
         sb.addPermanentWidget(self._ctx_btn)
         self._update_ctx_widgets()
+        self._guard_idle()
+
+    # ── Context Guard indicator ─────────────────────────────────────────────
+    _GUARD_ICON = {"raise": "⬆", "compact": "🗜", "trim": "✂", "continue": "⟳",
+                   "limit": "⚠", "stuck": "⚠", "truncated": "⚠"}
+    _GUARD_SHORT = {"raise": "raised the context window", "compact": "compacted older messages",
+                    "trim": "trimmed a long message", "continue": "continuing the reply",
+                    "limit": "continuation limit reached", "stuck": "could not continue",
+                    "truncated": "Ollama cut the prompt"}
+
+    def _guard_idle(self) -> None:
+        n = self._guard_count
+        if n == 0:
+            self._guard_btn.setText("🛡 Context Guard: watching")
+            self._guard_btn.setStyleSheet("QToolButton{background:#16301f;color:#7ee0a0;}")
+            self._guard_btn.setToolTip("Context Guard is on. It has not needed to act in this conversation.\n"
+                                       "Click to see what it does.")
+        else:
+            self._guard_btn.setText(f"🛡 Context Guard: {n} action{'s' if n != 1 else ''}")
+            self._guard_btn.setStyleSheet("QToolButton{background:#2a2450;color:#c8c0ff;}")
+            self._guard_btn.setToolTip("Click to see what Context Guard did in this conversation.")
+
+    def _on_guard(self, kind: str, text: str, inline: bool = True) -> None:
+        """A Context Guard action happened: flash the badge, log it, and say so in the chat."""
+        self._guard_count += 1
+        self._guard_log.append((time.strftime("%H:%M:%S"), f"{self._GUARD_ICON.get(kind, '🛡')} {text}"))
+        self._turn_guard.append(text)
+        bad = kind in ("limit", "stuck", "truncated")
+        colour = "background:#4a2030;color:#ffb0c0;" if bad else "background:#4a3a10;color:#ffd466;"
+        self._guard_btn.setText(f"🛡 Guard: {self._GUARD_SHORT.get(kind, 'working')}…")
+        self._guard_btn.setStyleSheet(f"QToolButton{{{colour}font-weight:bold;}}")
+        self._guard_timer.start(9000)
+        self._set_status("🛡 " + text)
+        if inline and self._busy and isinstance(self._worker, ChatWorker):
+            self._insert_stream(f"\n🛡 Context Guard: {text}\n", "#d9a400", True)
+
+    def _fill_guard_menu(self, menu: QMenu) -> None:
+        menu.clear()
+        head = menu.addAction("Context Guard keeps each request inside the model's context window.")
+        head.setEnabled(False)
+        menu.addSeparator()
+        if not self._guard_log:
+            menu.addAction("No actions yet – it is watching every request.").setEnabled(False)
+        for t, line in self._guard_log[-12:][::-1]:
+            menu.addAction(f"{t}  {line[:110]}").setEnabled(False)
 
     # ── startup / models ────────────────────────────────────────────────────
     def _startup(self) -> None:
@@ -709,15 +766,17 @@ class MainWindow(QMainWindow):
         system = system_prompt_for(self._selected) + ((" " + att.EDIT_HINT) if has_att else "")
         ctx, ceiling = self._plan_ctx()
         job = ChatJob(model=self._selected, system=system,
-                      messages=api_view(self._history[self._summary_upto:]),
+                      messages=api_view(self._history)[self._summary_upto:],
                       summary=self._summary, ctx=ctx, ctx_ceiling=ceiling, est=self._est,
                       force_compact=self._force_compact,
                       think_capable=bool(info and info.thinking))
         self._force_compact = False
+        self._turn_guard = []
         w = ChatWorker(self.client, job)
         w.token.connect(self._on_token)
         w.thinking.connect(self._on_thinking)
         w.notice.connect(self._add_notice)
+        w.guard.connect(self._on_guard)
         w.ctx_changed.connect(self._on_ctx_changed)
         w.compacted.connect(self._on_compacted)
         w.done.connect(self._on_done)
@@ -779,7 +838,14 @@ class MainWindow(QMainWindow):
         truncated = cg.detect_truncation(pec, est_sent, actual or ctx)
         if not text.strip() and not think.strip():
             self._add_notice("The model returned an empty reply.")
-        self._history.append({"role": "assistant", "content": text, "thinking": think})
+        self._history.append({"role": "assistant", "content": text, "thinking": think,
+                              "guard": list(self._turn_guard)})
+        if p.get("cut_off"):
+            self._add_notice("The reply was cut off at the context limit and could not be continued "
+                             "automatically. Send \"continue\" to carry on.")
+        if truncated:
+            self._on_guard("truncated", "Ollama silently cut the start of this conversation; "
+                           "compacting the history on the next message.", inline=False)
         if truncated:
             self._force_compact = True
             self._add_notice(
@@ -800,7 +866,8 @@ class MainWindow(QMainWindow):
     def _on_stopped(self, p: dict) -> None:
         text, think = p.get("text", ""), p.get("thinking", "")
         if text.strip() or think.strip():
-            self._history.append({"role": "assistant", "content": text, "thinking": think, "stopped": True})
+            self._history.append({"role": "assistant", "content": text, "thinking": think, "stopped": True,
+                                  "guard": list(self._turn_guard)})
         else:
             self._drop_failed_turn()
         self._rebuild_chat_html()
@@ -899,6 +966,10 @@ class MainWindow(QMainWindow):
         self._ctx_cur = 0
         self._ctx_actual = 0
         self._force_compact = False
+        self._guard_log.clear()
+        self._guard_count = 0
+        self._turn_guard = []
+        self._guard_idle()
         self._chat.clear()
         self._update_ctx_widgets()
 
@@ -953,6 +1024,9 @@ class MainWindow(QMainWindow):
                 parts.append(f"<br>{_LABEL_BOT}<br>" + image_html(url, os.path.basename(msg["image_path"]), f"braid://open/{i}/0"))
             else:
                 think = thinking_html(msg["thinking"]) if msg.get("thinking") else ""
+                notes = "".join('<div style="color:#d9a400;font-size:11px;margin:2px 0;">🛡 Context Guard: '
+                                + html_module.escape(t) + "</div>" for t in msg.get("guard") or [])
+                think = notes + think
 
                 def actions(j: int, i=i) -> str:
                     links = [f'<a href="braid://copy/{i}/{j}">Copy</a>']

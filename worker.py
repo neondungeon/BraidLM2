@@ -89,7 +89,8 @@ class ChatJob:
 class ChatWorker(QObject):
     token = Signal(str)
     thinking = Signal(str)
-    notice = Signal(str)                # context-guard actions the user should see
+    notice = Signal(str)                # plain notices for the chat
+    guard = Signal(str, str)            # Context Guard action: kind, description
     ctx_changed = Signal(int)
     compacted = Signal(str, int)        # new summary, number of input messages it now covers
     done = Signal(object)
@@ -105,6 +106,31 @@ class ChatWorker(QObject):
     def request_stop(self) -> None:
         self.handle.cancel()
 
+    def _announce(self, prep, previous_ctx: int) -> None:
+        for n in prep.notices:
+            self.guard.emit(cg.classify_notice(n), n)
+        if prep.ctx != previous_ctx:
+            self.ctx_changed.emit(prep.ctx)
+        if prep.compacted:
+            self.compacted.emit(prep.summary, prep.consumed)
+
+    def _segment(self, prep, acc: list, think: list) -> dict:
+        """Stream one request; returns Ollama's final chunk ({} if there was none)."""
+        stats: dict = {}
+        payload = {"model": self.job.model, "messages": prep.messages,
+                   "options": {"num_ctx": prep.ctx, **self.job.options}}
+        for ev in self.client.chat_stream(payload, self.handle):
+            msg = ev.get("message") or {}
+            if msg.get("thinking"):
+                think.append(msg["thinking"])
+                self.thinking.emit(msg["thinking"])
+            if msg.get("content"):
+                acc.append(msg["content"])
+                self.token.emit(msg["content"])
+            if ev.get("done"):
+                stats = ev
+        return stats
+
     @Slot()
     def run(self) -> None:
         j = self.job
@@ -112,6 +138,7 @@ class ChatWorker(QObject):
         think: list[str] = []
         stats: dict = {}
         prep = None
+        continues = 0
         try:
             def summarize(prev: str, chunk: str, ctx: int) -> str:
                 user = ((f"Existing summary:\n{prev}\n\n" if prev else "")
@@ -127,32 +154,46 @@ class ChatWorker(QObject):
             prep = cg.prepare(j.system, j.summary, j.messages, j.ctx, j.ctx_ceiling, j.est,
                               summarize, j.force_compact)
             if self.handle.cancelled:
-                self.stopped.emit(self._payload(acc, think, stats, prep))
+                self.stopped.emit(self._payload(acc, think, stats, prep, continues))
                 return
-            for n in prep.notices:
-                self.notice.emit(n)
-            if prep.ctx != j.ctx:
-                self.ctx_changed.emit(prep.ctx)
-            if prep.compacted:
-                self.compacted.emit(prep.summary, prep.consumed)
+            self._announce(prep, j.ctx)
+            base = prep.messages[1:]                     # conversation without the system message
+            stats = self._segment(prep, acc, think)
 
-            payload = {"model": j.model, "messages": prep.messages,
-                       "options": {"num_ctx": prep.ctx, **j.options}}
-            for ev in self.client.chat_stream(payload, self.handle):
-                msg = ev.get("message") or {}
-                if msg.get("thinking"):
-                    think.append(msg["thinking"])
-                    self.thinking.emit(msg["thinking"])
-                if msg.get("content"):
-                    acc.append(msg["content"])
-                    self.token.emit(msg["content"])
-                if ev.get("done"):
-                    stats = ev
+            # The reply filled the context window: Ollama ends the stream with
+            # done_reason "length".  Make room and let the reply carry on by itself.
+            while stats.get("done_reason") == "length" and not self.handle.cancelled:
+                if continues >= cg.MAX_CONTINUES:
+                    self.guard.emit("limit", f"The reply is still unfinished after {cg.MAX_CONTINUES} "
+                                    "automatic continuations. Send \"continue\" to go on.")
+                    break
+                partial = "".join(acc)
+                cprep, fits = cg.prepare_continuation(j.system, prep.summary, base, partial, prep.ctx,
+                                                      j.ctx_ceiling, j.est, summarize)
+                if self.handle.cancelled:
+                    break
+                if not fits:
+                    self.guard.emit("stuck", f"The reply hit the {prep.ctx:,}-token context limit and "
+                                    "there is no room to continue (the hardware ceiling is reached). "
+                                    "Lower the context use, start a new conversation, or pick a "
+                                    "smaller model.")
+                    break
+                continues += 1
+                self.guard.emit("continue", f"The reply filled the {prep.ctx:,}-token context window. "
+                                f"Continuing automatically ({continues}/{cg.MAX_CONTINUES}).")
+                self._announce(cprep, prep.ctx)
+                base = cprep.messages[1:-2]              # drop the partial + "continue" pair again
+                prep = cprep
+                before = len(partial)
+                stats = self._segment(prep, acc, think)
+                if len("".join(acc)) == before and not self.handle.cancelled:
+                    self.guard.emit("stuck", "The model produced nothing when asked to continue.")
+                    break
 
             if self.handle.cancelled:
-                self.stopped.emit(self._payload(acc, think, stats, prep))
+                self.stopped.emit(self._payload(acc, think, stats, prep, continues))
                 return
-            out = self._payload(acc, think, stats, prep)
+            out = self._payload(acc, think, stats, prep, continues)
             try:
                 out["actual_ctx"] = self.client.running_context(j.model)
             except OllamaError:
@@ -160,15 +201,16 @@ class ChatWorker(QObject):
             self.done.emit(out)
         except OllamaError as exc:
             if self.handle.cancelled:
-                self.stopped.emit(self._payload(acc, think, stats, prep))
+                self.stopped.emit(self._payload(acc, think, stats, prep, continues))
             else:
                 self.error.emit(friendly_error(str(exc), j.model))
         except Exception as exc:                                  # never kill the thread silently
             traceback.print_exc()
             self.error.emit(f"{type(exc).__name__}: {exc}")
 
-    def _payload(self, acc, think, stats, prep) -> dict:
+    def _payload(self, acc, think, stats, prep, continues: int = 0) -> dict:
         return {
+            "continues": continues, "cut_off": stats.get("done_reason") == "length",
             "text": "".join(acc), "thinking": "".join(think),
             "prompt_eval_count": int(stats.get("prompt_eval_count") or 0),
             "eval_count": int(stats.get("eval_count") or 0),

@@ -44,6 +44,7 @@ class MockOllama:
         self.fail_chat_for: set[str] = set()
         self.image_works = True
         self.reply_override: str | None = None
+        self.long_reply_words = 0        # >0: reply "w1 w2 ... wN"; stops with done_reason "length" when the window is full
         self.server: ThreadingHTTPServer | None = None
 
     # -- helpers -------------------------------------------------------------
@@ -170,6 +171,18 @@ class MockOllama:
                 else:
                     reply = "Echo: " + " ".join(last.split()[:6])
                 words = reply.split(" ") if outer.words else [reply]
+                done_reason = "stop"
+                trail = False
+                if outer.long_reply_words:
+                    start = 1
+                    if "cut off because the context window" in last:
+                        import re as _re
+                        nums = _re.findall(r"w(\d+)", b["messages"][-2].get("content") or "")
+                        start = int(nums[-1]) + 1 if nums else 1
+                    words = [f"w{i}" for i in range(start, outer.long_reply_words + 1)]
+                    room = max(0, ctx - prompt)
+                    if len(words) > room:
+                        words, done_reason, trail = words[:room], "length", True
                 self._stream_start()
                 if outer.first_token_delay:
                     time.sleep(outer.first_token_delay)
@@ -179,11 +192,11 @@ class MockOllama:
                 try:
                     for i, w in enumerate(words):
                         self._line({"model": name, "message": {"role": "assistant",
-                                    "content": w + ("" if i == len(words) - 1 else " ")}, "done": False})
+                                    "content": w + ("" if (i == len(words) - 1 and not trail) else " ")}, "done": False})
                         if outer.token_delay:
                             time.sleep(outer.token_delay)
                     self._line({"model": name, "message": {"role": "assistant", "content": ""}, "done": True,
-                                "done_reason": "stop", "prompt_eval_count": evaluated,
+                                "done_reason": done_reason, "prompt_eval_count": evaluated,
                                 "eval_count": len(words), "eval_duration": 500_000_000,
                                 "total_duration": 900_000_000})
                     self._end()
