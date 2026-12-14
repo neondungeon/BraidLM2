@@ -49,6 +49,10 @@ class Hardware:
     def vram_total(self) -> int:
         return sum(g.total for g in self.gpus)
 
+    @property
+    def has_amd(self) -> bool:
+        return any(re.search(r"\b(amd|radeon)\b", g.name, re.I) for g in self.gpus)
+
     def accel_budget(self) -> int:
         """Bytes usable for weights + KV cache on the accelerator."""
         if self.unified:
@@ -65,7 +69,8 @@ class Hardware:
             parts.append(f"Apple Silicon, {self.ram_total / GiB:.0f} GB unified memory")
         else:
             if self.gpus:
-                parts.append(", ".join(f"{g.name} ({g.total / GiB:.0f} GB)" for g in self.gpus))
+                parts.append(", ".join(f"{g.name} ({g.total / GiB:.0f} GB)" if g.total else f"{g.name} (VRAM unknown)"
+                                       for g in self.gpus))
             else:
                 parts.append("No GPU detected")
             parts.append(f"{self.ram_total / GiB:.0f} GB RAM")
@@ -145,6 +150,20 @@ def _amdgpu_sysfs(root: str = "/sys/class/drm") -> list[Gpu]:
     return gpus
 
 
+def _windows_gpu_names(run) -> list[str]:
+    """GPU names on Windows (PowerShell/CIM).  Memory is deliberately not read: the
+    Win32_VideoController AdapterRAM field is a 32-bit number and wrong above 4 GB."""
+    try:
+        out = run(["powershell", "-NoProfile", "-Command",
+                   "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }"],
+                  capture_output=True, text=True, timeout=8)
+    except Exception:
+        return []
+    if getattr(out, "returncode", 1) != 0:
+        return []
+    return [ln.strip() for ln in out.stdout.splitlines() if ln.strip()]
+
+
 def detect(run=subprocess.run, plat: str | None = None, env=None) -> Hardware:
     plat = plat or sys.platform
     env = os.environ if env is None else env
@@ -166,6 +185,13 @@ def detect(run=subprocess.run, plat: str | None = None, env=None) -> Hardware:
         gpus = _amdgpu_sysfs()
 
     note = ""
+    if not gpus and plat == "win32":
+        # AMD (or Intel) cards have no portable VRAM query on Windows: list the AMD ones by
+        # name with unknown memory so the UI can say so instead of pretending there is no GPU.
+        names = [n for n in _windows_gpu_names(run) if re.search(r"\b(amd|radeon)\b", n, re.I)]
+        gpus = [Gpu(n, 0, 0) for n in names]
+        if gpus:
+            note = "AMD GPU found, VRAM unknown: set BRAIDLM_VRAM_GB for accurate fit verdicts"
     if env.get("BRAIDLM_RAM_GB"):
         try:
             total = int(float(env["BRAIDLM_RAM_GB"]) * GiB)

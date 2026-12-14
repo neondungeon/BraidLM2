@@ -1,6 +1,14 @@
 # OPTIONAL: local image generation from Hugging Face diffusers models.
-# On Windows/Linux with an NVIDIA GPU, install the CUDA build of PyTorch FIRST
-# (https://pytorch.org/get-started/locally/) - the default Windows wheel on PyPI is CPU-only.
+#
+# Install the right PyTorch FIRST, then this file (pip would otherwise pull a CPU-only torch):
+#   NVIDIA : the CUDA build from https://pytorch.org/get-started/locally/
+#            (the default PyPI wheel on Windows is CPU-only)
+#   AMD    : a ROCm build of PyTorch.
+#            Linux   - pick "ROCm" at https://pytorch.org/get-started/locally/
+#            Windows - follow AMD's guide: rocm.docs.amd.com -> Radeon and Ryzen -> Windows -> Install PyTorch.
+#            Only some cards and Python versions are supported; check AMD's compatibility matrix.
+#   Apple  : the default macOS wheel (uses MPS).
+# BraidLM shows which device it will use ("Image device: ...") and warns if a GPU exists but torch will use the CPU.
 torch
 diffusers>=0.30
 transformers

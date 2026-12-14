@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout, QWidget)
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
 import hardware as hw_mod
 import hf_hub
 import imagegen
+import secrets_store
 import settings
 from ollama_client import OllamaClient, OllamaError
 from worker import DownloadWorker, PullWorker, start_worker, submit
@@ -109,11 +110,22 @@ class ModelBrowser(QDialog):
 
         trow = QHBoxLayout()
         self.token_label = QLabel("HF token (only for gated models):")
-        self.token = QLineEdit(settings.get("hf_token", "") or "")
+        self.token = QLineEdit()
         self.token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.remember = QCheckBox("Remember in system keychain")
+        self.btn_forget = QPushButton("Forget")
+        self.btn_forget.setMinimumWidth(60)
+        self.btn_forget.clicked.connect(self._forget_token)
         trow.addWidget(self.token_label)
         trow.addWidget(self.token, 1)
+        trow.addWidget(self.remember)
+        trow.addWidget(self.btn_forget)
         v.addLayout(trow)
+        self.token_note = QLabel("")
+        self.token_note.setWordWrap(True)
+        self.token_note.setStyleSheet("color:#9aa;font-size:11px;")
+        v.addWidget(self.token_note)
+        self._refresh_token_ui()
 
         self.warn = QLabel("")
         self.warn.setWordWrap(True)
@@ -142,15 +154,40 @@ class ModelBrowser(QDialog):
         self._kind_changed()
 
     def _hub(self) -> hf_hub.HubClient:
-        tok = self.token.text().strip()
-        if tok:
-            settings.set_value("hf_token", tok)
-        return hf_hub.HubClient(tok or None)
+        typed = self.token.text().strip()
+        if typed:
+            where = secrets_store.save_token(typed, self.remember.isChecked())
+            self.token.clear()                      # the secret does not stay in the widget
+            self._refresh_token_ui(where)
+        return hf_hub.HubClient(typed or secrets_store.get_token())
+
+    def _forget_token(self) -> None:
+        secrets_store.forget_token()
+        self.token.clear()
+        self._refresh_token_ui()
+
+    def _refresh_token_ui(self, just_saved: str = "") -> None:
+        ok = secrets_store.available()
+        self.remember.setEnabled(ok)
+        self.remember.setChecked(ok)
+        saved = bool(secrets_store.get_token())
+        self.token.setPlaceholderText("saved - paste a new token to replace it" if saved else "hf_...")
+        self.btn_forget.setVisible(saved)
+        if secrets_store.legacy_plaintext_present():
+            msg = "Your token is still stored as plain text in config.json: no system keychain is available here."
+        elif just_saved == "session" or (saved and not ok):
+            msg = "No system keychain available: the token is kept in memory for this session only."
+        elif saved:
+            msg = "Token stored in your system keychain (not in any file)."
+        else:
+            msg = "" if ok else "No system keychain available: a token you enter will last for this session only."
+        self.token_note.setText(msg)
 
     def _kind_changed(self) -> None:
         image = self.kind.currentData() == "image"
-        self.token_label.setVisible(image)
-        self.token.setVisible(image)
+        for w in (self.token_label, self.token, self.remember, self.token_note):
+            w.setVisible(image)
+        self.btn_forget.setVisible(image and bool(secrets_store.get_token()))
         self.table.setVisible(not image)
         self.results.clear()
         self.table.setRowCount(0)

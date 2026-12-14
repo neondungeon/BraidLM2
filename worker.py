@@ -226,13 +226,15 @@ class ChatWorker(QObject):
 class ImageWorker(QObject):
     progress = Signal(int, int)
     status = Signal(str)
+    notice = Signal(str)                # e.g. "a GPU exists but PyTorch will use the CPU"
     done = Signal(object)
     stopped = Signal()
     error = Signal(str)
 
-    def __init__(self, client: OllamaClient, model: imagegen.ImageModel, prompt: str, parent=None) -> None:
+    def __init__(self, client: OllamaClient, model: imagegen.ImageModel, prompt: str, parent=None,
+                 hw=None) -> None:
         super().__init__(parent)
-        self.client, self.model, self.prompt = client, model, prompt
+        self.client, self.model, self.prompt, self.hw = client, model, prompt, hw
         self.handle = StreamHandle()
         self.cancel = threading.Event()
 
@@ -252,13 +254,17 @@ class ImageWorker(QObject):
                 ok, why = imagegen.diffusers_status()
                 if not ok:
                     raise imagegen.ImageGenError(why)
+                _backend, label, warn = imagegen.device_report(self.hw)
+                self.status.emit(f"Image device: {label}")
+                if warn:
+                    self.notice.emit(warn)
                 self.status.emit("Freeing GPU memory held by chat models…")
                 try:
                     for m in self.client.ps():
                         self.client.unload(m.get("name") or m.get("model"))
                 except OllamaError:
                     pass
-                self.status.emit(f"Loading {self.model.name} (first run can take a minute)…")
+                self.status.emit(f"Loading {self.model.name} on {label} (first run can take a minute)…")
                 img = imagegen.engine().generate(self.model, self.prompt,
                                                  lambda d, t: self.progress.emit(d, t), self.cancel)
                 path = imagegen.save_pil(img, self.prompt)

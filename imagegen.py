@@ -186,7 +186,19 @@ def generate_ollama(client: OllamaClient, model: str, prompt: str, handle: Strea
 INSTALL_HINT = ("Image generation from Hugging Face models needs extra packages:\n\n"
                 "    pip install -r requirements-imagegen.txt\n\n"
                 "On Windows/Linux with an NVIDIA GPU, first install the CUDA build of PyTorch from "
-                "https://pytorch.org/get-started/locally/ (the default PyPI wheel on Windows is CPU-only).")
+                "https://pytorch.org/get-started/locally/ (the default PyPI wheel on Windows is CPU-only).\n"
+                "With an AMD GPU, first install a ROCm build of PyTorch instead: on Linux pick \"ROCm\" at "
+                "https://pytorch.org/get-started/locally/, on Windows follow AMD's guide at "
+                "https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html "
+                "(check AMD's compatibility matrix for your card and Python version).")
+
+AMD_CPU_WARNING = ("An AMD GPU was found, but the installed PyTorch cannot use it, so images will be generated on "
+                   "the CPU (very slow). Install a ROCm build of PyTorch: on Linux pick \"ROCm\" at "
+                   "https://pytorch.org/get-started/locally/; on Windows follow AMD's PyTorch guide "
+                   "(rocm.docs.amd.com, Radeon and Ryzen, Windows). Not every card is supported; "
+                   "check AMD's compatibility matrix.")
+GPU_CPU_WARNING = ("A GPU was found, but the installed PyTorch cannot use it, so images will be generated on the CPU "
+                   "(very slow). Install the CUDA build of PyTorch from https://pytorch.org/get-started/locally/.")
 
 
 def diffusers_status() -> tuple[bool, str]:
@@ -197,6 +209,31 @@ def diffusers_status() -> tuple[bool, str]:
     except ImportError as exc:
         return False, f"Missing Python package: {exc.name}\n\n{INSTALL_HINT}"
     return True, ""
+
+
+def device_report(hw=None) -> tuple[str, str, str]:
+    """(backend, human label, warning) for the device the diffusers backend will use.
+
+    backend is "cuda" (NVIDIA), "rocm" (AMD), "mps" (Apple) or "cpu".  ROCm builds of
+    PyTorch expose AMD GPUs through the ``torch.cuda`` API, so they take the same code
+    path as NVIDIA; ``torch.version.hip`` tells them apart.  ``warning`` is non-empty
+    when a GPU exists on the machine but PyTorch will run on the CPU anyway."""
+    import torch
+    device, _ = DiffusersEngine._pick_device(torch)
+    if device == "cuda":
+        try:
+            name = str(torch.cuda.get_device_name(0))
+        except Exception:
+            name = ""
+        if getattr(getattr(torch, "version", None), "hip", None):
+            return "rocm", "AMD GPU (ROCm)" + (f": {name}" if name else ""), ""
+        return "cuda", "NVIDIA GPU (CUDA)" + (f": {name}" if name else ""), ""
+    if device == "mps":
+        return "mps", "Apple GPU (MPS)", ""
+    warn = ""
+    if hw is not None and getattr(hw, "gpus", None) and not getattr(hw, "unified", False):
+        warn = AMD_CPU_WARNING if getattr(hw, "has_amd", False) else GPU_CPU_WARNING
+    return "cpu", "CPU (slow)", warn
 
 
 def default_params(repo_id: str) -> dict:
