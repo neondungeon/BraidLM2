@@ -1,0 +1,132 @@
+additional tests/source_suite/test_additional_amd.py::test_amdgpu_sysfs_reports_driver_free_vram
+additional tests/source_suite/test_additional_amd.py::test_windows_amd_is_listed_with_unknown_vram
+additional tests/source_suite/test_additional_amd.py::test_windows_manual_vram_override_still_wins
+additional tests/source_suite/test_additional_amd.py::test_non_amd_windows_gpu_is_not_misreported
+additional tests/source_suite/test_additional_amd.py::test_powershell_failure_is_harmless
+additional tests/source_suite/test_additional_amd.py::test_rocm_build_is_reported_as_amd
+additional tests/source_suite/test_additional_amd.py::test_cuda_build_is_reported_as_nvidia
+additional tests/source_suite/test_additional_amd.py::test_cpu_only_torch_with_amd_gpu_warns_with_rocm_instructions
+additional tests/source_suite/test_additional_amd.py::test_cpu_only_torch_without_any_gpu_does_not_warn
+additional tests/source_suite/test_additional_amd.py::test_rocm_generation_uses_the_gpu_path
+additional tests/source_suite/test_additional_amd.py::test_worker_announces_device_and_warns_on_cpu_fallback
+additional tests/source_suite/test_additional_amd.py::test_install_hint_mentions_amd
+additional tests/source_suite/test_additional_core.py::test_normalize_host
+additional tests/source_suite/test_additional_core.py::test_show_parsing_and_kv_math
+additional tests/source_suite/test_additional_core.py::test_image_and_embedding_detection
+additional tests/source_suite/test_additional_core.py::test_client_basic_calls
+additional tests/source_suite/test_additional_core.py::test_chat_stream_and_stats
+additional tests/source_suite/test_additional_core.py::test_cancel_while_waiting_for_first_token
+additional tests/source_suite/test_additional_core.py::test_cancel_mid_stream
+additional tests/source_suite/test_additional_core.py::test_pull_progress_aggregation
+additional tests/source_suite/test_additional_core.py::test_pull_error_surfaces
+additional tests/source_suite/test_additional_core.py::test_running_context
+additional tests/source_suite/test_additional_core.py::test_unreachable_ollama_is_an_ollama_error
+additional tests/source_suite/test_additional_core.py::test_estimator_is_conservative_and_learns
+additional tests/source_suite/test_additional_core.py::test_detects_the_documented_truncation_signatures
+additional tests/source_suite/test_additional_core.py::test_prepare_fits_request_untouched
+additional tests/source_suite/test_additional_core.py::test_prepare_raises_context_before_compacting
+additional tests/source_suite/test_additional_core.py::test_prepare_compacts_when_ceiling_reached
+additional tests/source_suite/test_additional_core.py::test_prepare_trims_single_oversized_attachment
+additional tests/source_suite/test_additional_core.py::test_summary_excludes_attachment_bodies
+additional tests/source_suite/test_additional_core.py::test_split_never_returns_empty_keep
+additional tests/source_suite/test_additional_core.py::test_accel_budget_uses_reported_free_vram_not_fixed_percentage
+additional tests/source_suite/test_additional_core.py::test_accel_budget_uses_nominal_capacity_when_free_is_unknown
+additional tests/source_suite/test_additional_core.py::test_zero_free_vram_is_not_treated_as_unknown
+additional tests/source_suite/test_additional_core.py::test_classify_levels
+additional tests/source_suite/test_additional_core.py::test_unified_memory_budget
+additional tests/source_suite/test_additional_core.py::test_recommend_ctx_respects_model_limit_and_memory
+additional tests/source_suite/test_additional_core.py::test_detect_parses_nvidia_smi_and_overrides
+additional tests/source_suite/test_additional_core.py::test_gguf_repo_listing_groups_shards_and_pagination
+additional tests/source_suite/test_additional_core.py::test_search_sends_gguf_filter
+additional tests/source_suite/test_additional_core.py::test_recommend_variant_prefers_q4km_when_it_fits_and_shrinks_when_not
+additional tests/source_suite/test_additional_core.py::test_ollama_reference_format
+additional tests/source_suite/test_additional_core.py::test_download_resume_gated_and_cancel
+additional tests/source_suite/test_additional_core.py::test_apply_backup_undo_preserves_crlf_and_trailing_newline
+additional tests/source_suite/test_additional_core.py::test_guess_target_prefers_matching_extension_then_latest
+additional tests/source_suite/test_additional_core.py::test_text_attachment_and_prompt_format
+additional tests/source_suite/test_additional_core.py::test_binary_and_oversize_and_image_gating
+additional tests/source_suite/test_additional_core.py::test_docx_extraction
+additional tests/source_suite/test_additional_core.py::test_pdf_extraction
+additional tests/source_suite/test_additional_core.py::test_image_is_downscaled_and_encoded
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[generate an image of a red fox in the snow]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[Please create a picture of a castle at sunset]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[draw me a cat]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[Can you draw a dragon?]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[make a logo for my bakery]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[/image neon city at night]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[I want you to generate a photo of a mountain lake]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[Paint a portrait of an old sailor]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[imagine a poster for a jazz festival]
+additional tests/source_suite/test_additional_core.py::test_image_intent_positive[Now create an illustration of a robot gardening]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[How do I create an image in Python?]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[write a function that generates an image thumbnail]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[what is an image?]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[Can you review my CSS for the hero image?]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[create a docker image for my app]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[How can I make a picture smaller with ImageMagick]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[generate a summary of this article]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[Write a story about a painter]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[hello]
+additional tests/source_suite/test_additional_core.py::test_image_intent_negative[explain how photos are stored]
+additional tests/source_suite/test_additional_core.py::test_prompt_cleaning
+additional tests/source_suite/test_additional_core.py::test_ollama_native_image_roundtrip_and_text_model_rejected
+additional tests/source_suite/test_additional_core.py::test_missing_diffusers_gives_actionable_message
+additional tests/source_suite/test_additional_core.py::test_default_params_by_family
+additional tests/source_suite/test_additional_core.py::test_local_diffusers_registry
+additional tests/source_suite/test_additional_diffusers_stub.py::test_status_ok_and_generate_with_progress
+additional tests/source_suite/test_additional_diffusers_stub.py::test_pipeline_is_cached_between_calls
+additional tests/source_suite/test_additional_diffusers_stub.py::test_cancel_interrupts_and_raises
+additional tests/source_suite/test_additional_diffusers_stub.py::test_missing_packages_message
+additional tests/source_suite/test_additional_diffusers_stub.py::test_worker_end_to_end
+additional tests/test_i3_hardware.py::test_driver_reported_free_vram_is_used_for_budget
+additional tests/test_i3_hardware.py::test_unknown_free_vram_uses_nominal_capacity_and_discloses_uncertainty
+additional tests/test_i3_hardware.py::test_zero_free_vram_is_not_confused_with_unknown
+additional tests/test_i3_hardware.py::test_multiple_devices_sum_reported_free_vram
+additional tests/test_i3_hardware.py::test_amdgpu_sysfs_calculates_free_from_total_minus_used
+additional tests/test_i3_hardware.py::test_amdgpu_sysfs_marks_free_unknown_when_driver_file_is_absent
+additional tests/test_i3_hardware.py::test_nvidia_smi_parses_total_and_free_memory
+additional tests/test_i3_hardware.py::test_nvidia_smi_keeps_unparseable_free_memory_unknown
+additional tests/test_i3_hardware.py::test_manual_vram_override_is_capacity_not_a_measurement
+additional tests/test_kv_fallback.py::test_kv_fallback_rows_are_reproduced_from_source_formula
+additional tests/test_n4020_profile.py::test_n4020_eight_gib_profile_budget_is_4_8_gib
+additional tests/test_n4020_profile.py::test_qwen_small_variants_fit_cpu_budget_but_7b_and_14b_do_not
+additional tests/test_sd_turbo_benchmark.py::test_sd_turbo_summary_matches_five_raw_trials_per_configuration
+
+==================================== ERRORS ====================================
+__ ERROR collecting additional tests/source_suite/test_additional_continue.py __
+ImportError while importing test module '/mnt/data/BraidLM_entrega_final/BraidLM/additional tests/source_suite/test_additional_continue.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+additional tests/source_suite/test_additional_continue.py:5: in <module>
+    from PySide6.QtCore import Qt
+E   ModuleNotFoundError: No module named 'PySide6'
+__ ERROR collecting additional tests/source_suite/test_additional_secrets.py ___
+ImportError while importing test module '/mnt/data/BraidLM_entrega_final/BraidLM/additional tests/source_suite/test_additional_secrets.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+additional tests/source_suite/test_additional_secrets.py:4: in <module>
+    import keyring
+E   ModuleNotFoundError: No module named 'keyring'
+_____ ERROR collecting additional tests/source_suite/test_additional_ui.py _____
+ImportError while importing test module '/mnt/data/BraidLM_entrega_final/BraidLM/additional tests/source_suite/test_additional_ui.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+additional tests/source_suite/test_additional_ui.py:6: in <module>
+    from PySide6.QtWidgets import QApplication
+E   ModuleNotFoundError: No module named 'PySide6'
+=========================== short test summary info ============================
+ERROR additional tests/source_suite/test_additional_continue.py
+ERROR additional tests/source_suite/test_additional_secrets.py
+ERROR additional tests/source_suite/test_additional_ui.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 3 errors during collection !!!!!!!!!!!!!!!!!!!!
+93 tests collected, 3 errors in 0.47s
+pytest collection exit code: 2

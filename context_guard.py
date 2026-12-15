@@ -33,12 +33,14 @@ MSG_OVERHEAD = 8             # chat-template tokens per message
 
 
 class TokenEstimator:
-    """Cheap, deliberately pessimistic token counter.
+    """Coarse token counter with a source-backed starting ratio.
 
-    English averages ~4 chars/token and code ~3; we assume 3.2 for ASCII and
-    one token per non-ASCII character (CJK etc.).  ``factor`` is raised whenever
-    Ollama reports more tokens than we predicted, so the guard only ever gets
-    *safer* during a session."""
+    Qwen documentation gives 3--4 characters/token as a rule of thumb for
+    English.  The 3.2 ASCII ratio is a deliberately conservative starting
+    point within that range, not a tokenizer-specific guarantee for Portuguese,
+    code, or arbitrary content. Non-ASCII code points are counted one by one.
+    ``factor`` is raised when Ollama reports a larger prompt_eval_count.
+    """
 
     ASCII_CPT = 3.2
 

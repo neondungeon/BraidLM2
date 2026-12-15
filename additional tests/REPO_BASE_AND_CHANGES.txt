@@ -1,0 +1,18 @@
+Base commit: 7d75389297ac98532bb71a3a8b943d939f6f8296
+Branch: main
+I3-related modified source files:
+context_guard.py
+hardware.py
+tests/test_amd.py
+tests/test_core.py
+
+Only these tracked source/test files differ from the supplied repository base:
+- context_guard.py (token estimator documentation clarifies source and scope of 3.2 chars/token)
+- hardware.py (VRAM budget uses driver-reported free memory when available; unknown free memory is disclosed)
+- tests/test_amd.py (AMD sysfs free-VRAM test)
+- tests/test_core.py (reported/unknown/zero free-VRAM budget tests)
+
+The complete original test folder remains at tests/. A renamed mirror of all
+its test modules and helpers is under additional tests/source_suite/ so the
+supplemental directory is independently reviewable without pytest module-name
+collisions. No other application source files were changed.

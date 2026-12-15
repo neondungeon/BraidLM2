@@ -1,0 +1,7 @@
+model,quantization,architecture_kv_bytes_per_token_fp16,fallback_kv_bytes_per_token,fallback_relative_error_pct,estimated_total_fallback_GiB_at_4096,estimated_total_metadata_GiB_at_4096,interpretation
+Qwen2.5-0.5B,Q4_K_M,12288,32768,166.67,1.1051,1.027,fallback conservative
+Qwen2.5-0.5B,Q5_K_M,12288,32768,166.67,1.1355,1.0573,fallback conservative
+Qwen2.5-0.5B,Q8_0,12288,32768,166.67,1.2861,1.2079,fallback conservative
+Qwen2.5-1.5B,Q4_K_M,28672,32768,14.29,1.7202,1.7046,fallback conservative
+Qwen2.5-1.5B,Q5_K_M,28672,32768,14.29,1.8865,1.8709,fallback conservative
+Qwen2.5-1.5B,Q8_0,28672,47250,64.79,2.5285,2.4576,fallback conservative

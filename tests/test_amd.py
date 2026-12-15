@@ -18,6 +18,17 @@ class R:                                    # subprocess.run result stand-in
         self.stdout, self.returncode = out, rc
 
 
+def test_amdgpu_sysfs_reports_driver_free_vram(tmp_path):
+    card = tmp_path / "card0" / "device"
+    card.mkdir(parents=True)
+    (card / "mem_info_vram_total").write_text(str(8 * 1024 ** 3))
+    (card / "mem_info_vram_used").write_text(str(3 * 1024 ** 3))
+    gpus = hardware._amdgpu_sysfs(str(tmp_path))
+    assert len(gpus) == 1
+    assert gpus[0].total == 8 * 1024 ** 3
+    assert gpus[0].free == 5 * 1024 ** 3
+
+
 def test_windows_amd_is_listed_with_unknown_vram(monkeypatch):
     monkeypatch.delenv("BRAIDLM_VRAM_GB", raising=False)
     def run(cmd, **kw):

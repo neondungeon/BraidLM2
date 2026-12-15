@@ -34,7 +34,7 @@ CTX_LADDER = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144]
 class Gpu:
     name: str
     total: int           # bytes
-    free: int = 0
+    free: int | None = None  # bytes; None means that the driver did not report it
 
 
 @dataclass
@@ -54,10 +54,17 @@ class Hardware:
         return any(re.search(r"\b(amd|radeon)\b", g.name, re.I) for g in self.gpus)
 
     def accel_budget(self) -> int:
-        """Bytes usable for weights + KV cache on the accelerator."""
+        """Bytes currently available for weights + KV cache on the accelerator.
+
+        Prefer the driver's free-memory counter. If a driver or manual override
+        exposes only capacity, return nominal capacity and let ``describe()``
+        disclose that the live free amount is unknown; do not invent a fixed
+        percentage reserve.
+        """
         if self.unified:
             return int(self.ram_total * (0.75 if self.ram_total >= 36 * GiB else 0.66))
-        return int(self.vram_total * 0.92)       # headroom for driver/display
+        return sum(max(0, g.free) if g.free is not None else max(0, g.total)
+                   for g in self.gpus)
 
     def ram_budget(self) -> int:
         """Bytes of system RAM Ollama can reasonably spill into."""
@@ -71,6 +78,8 @@ class Hardware:
             if self.gpus:
                 parts.append(", ".join(f"{g.name} ({g.total / GiB:.0f} GB)" if g.total else f"{g.name} (VRAM unknown)"
                                        for g in self.gpus))
+                if any(g.total > 0 and g.free is None for g in self.gpus):
+                    parts.append("free VRAM unavailable; estimate uses nominal capacity")
             else:
                 parts.append("No GPU detected")
             parts.append(f"{self.ram_total / GiB:.0f} GB RAM")
@@ -130,7 +139,8 @@ def _nvidia(run) -> list[Gpu]:
     for line in out.stdout.strip().splitlines():
         parts = [p.strip() for p in line.split(",")]
         if len(parts) >= 3 and parts[1].isdigit():
-            gpus.append(Gpu(parts[0], int(parts[1]) * MiB, int(parts[2]) * MiB if parts[2].isdigit() else 0))
+            free = int(parts[2]) * MiB if len(parts) >= 3 and parts[2].isdigit() else None
+            gpus.append(Gpu(parts[0], int(parts[1]) * MiB, free))
     return gpus
 
 
@@ -142,9 +152,9 @@ def _amdgpu_sysfs(root: str = "/sys/class/drm") -> list[Gpu]:
             if tot.exists():
                 total = int(tot.read_text().strip())
                 used_f = card / "device" / "mem_info_vram_used"
-                used = int(used_f.read_text().strip()) if used_f.exists() else 0
+                free = max(0, total - int(used_f.read_text().strip())) if used_f.exists() else None
                 if total > 512 * MiB:
-                    gpus.append(Gpu(f"AMD GPU ({card.name})", total, max(0, total - used)))
+                    gpus.append(Gpu(f"AMD GPU ({card.name})", total, free))
     except (OSError, ValueError):
         pass
     return gpus
@@ -189,7 +199,7 @@ def detect(run=subprocess.run, plat: str | None = None, env=None) -> Hardware:
         # AMD (or Intel) cards have no portable VRAM query on Windows: list the AMD ones by
         # name with unknown memory so the UI can say so instead of pretending there is no GPU.
         names = [n for n in _windows_gpu_names(run) if re.search(r"\b(amd|radeon)\b", n, re.I)]
-        gpus = [Gpu(n, 0, 0) for n in names]
+        gpus = [Gpu(n, 0, None) for n in names]
         if gpus:
             note = "AMD GPU found, VRAM unknown: set BRAIDLM_VRAM_GB for accurate fit verdicts"
     if env.get("BRAIDLM_RAM_GB"):
@@ -201,9 +211,9 @@ def detect(run=subprocess.run, plat: str | None = None, env=None) -> Hardware:
     if env.get("BRAIDLM_VRAM_GB"):
         try:
             v = int(float(env["BRAIDLM_VRAM_GB"]) * GiB)
-            gpus = [Gpu("GPU (manual)", v, v)]
+            gpus = [Gpu("GPU (manual)", v, None)]
             unified = False
-            note = "VRAM set manually"
+            note = "VRAM capacity set manually; free memory not measured"
         except ValueError:
             pass
     return Hardware(ram_total=total, ram_free=free, gpus=gpus, unified=unified, note=note)

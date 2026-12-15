@@ -1,0 +1,8 @@
+RESULTADOS DO ENSAIO ISOLADO fileops.py
+casos: 24
+backup_sha256: 24/24
+quebra_de_linha: 24/24
+quebra_final: 24/24
+utf8_apos_aplicar: 24/24
+restauracao_sha256: 24/24
+CSV: /mnt/data/BraidLM_entrega_final/BraidLM/additional tests/results/fileops_matrix_results.csv

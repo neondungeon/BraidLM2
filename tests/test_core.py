@@ -222,6 +222,25 @@ def _hw(vram_gb=12, ram_gb=32):
     return hw.Hardware(ram_gb * hw.GiB, ram_gb * hw.GiB // 2, gpus)
 
 
+def test_accel_budget_uses_reported_free_vram_not_fixed_percentage():
+    h = hw.Hardware(32 * hw.GiB, 16 * hw.GiB,
+                    [hw.Gpu("GPU", 8 * hw.GiB, 5 * hw.GiB)])
+    assert h.accel_budget() == 5 * hw.GiB
+
+
+def test_accel_budget_uses_nominal_capacity_when_free_is_unknown():
+    h = hw.Hardware(32 * hw.GiB, 16 * hw.GiB,
+                    [hw.Gpu("GPU", 8 * hw.GiB, None)])
+    assert h.accel_budget() == 8 * hw.GiB
+    assert "free VRAM unavailable" in h.describe()
+
+
+def test_zero_free_vram_is_not_treated_as_unknown():
+    h = hw.Hardware(32 * hw.GiB, 16 * hw.GiB,
+                    [hw.Gpu("GPU", 8 * hw.GiB, 0)])
+    assert h.accel_budget() == 0
+
+
 def test_classify_levels():
     h = _hw(12, 32)
     assert hw.classify(5 * hw.GiB, h).level == "gpu"

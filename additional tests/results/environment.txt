@@ -1,0 +1,5 @@
+Python: Python 3.13.5
+Pytest: pytest 9.0.2
+Platform: Linux ecb1eb620293 6.18.64 #1 SMP Fri Nov 20 00:21:14 UTC 2026 x86_64 GNU/Linux
+Repository HEAD: 7d75389297ac98532bb71a3a8b943d939f6f8296
+I3 source patch: context_guard.py, hardware.py, tests/test_amd.py, tests/test_core.py
